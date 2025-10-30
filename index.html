@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Food Order App</title>
+<style>
+  body {
+    font-family: 'Poppins', sans-serif;
+    margin: 0;
+    background: #fafafa;
+    color: #333;
+  }
+  header {
+    background: #ff4d4d;
+    color: white;
+    text-align: center;
+    padding: 1rem 0;
+    font-size: 1.5rem;
+  }
+  #menu {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1rem;
+    padding: 1rem;
+  }
+  .item {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    overflow: hidden;
+    text-align: center;
+    transition: transform 0.2s;
+  }
+  .item:hover { transform: scale(1.02); }
+  .item img {
+    width: 100%;
+    height: 180px;
+    object-fit: cover;
+  }
+  .item h3 { margin: 0.5rem 0 0; }
+  .item p { margin: 0.25rem 0; }
+  .item button {
+    background: #ff4d4d;
+    color: white;
+    border: none;
+    padding: 0.5rem 1rem;
+    margin-bottom: 1rem;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  #cart {
+    position: fixed;
+    right: -400px;
+    top: 0;
+    width: 300px;
+    height: 100%;
+    background: white;
+    box-shadow: -2px 0 5px rgba(0,0,0,0.1);
+    padding: 1rem;
+    transition: right 0.3s ease;
+    overflow-y: auto;
+    z-index: 1000;
+  }
+  #cart.open { right: 0; }
+  #cart h2 { text-align: center; }
+  #cart-items { margin-bottom: 1rem; }
+  .cart-item {
+    display: flex;
+    justify-content: space-between;
+    margin: 0.5rem 0;
+  }
+  #cart-total { font-weight: bold; text-align: right; }
+  #view-cart-btn {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #ff4d4d;
+    color: white;
+    border: none;
+    padding: 1rem;
+    border-radius: 50%;
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+  #order-form {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.5);
+    justify-content: center; align-items: center;
+    z-index: 2000;
+  }
+  #order-form form {
+    background: white;
+    padding: 1rem 2rem;
+    border-radius: 8px;
+    width: 300px;
+  }
+  #order-form input, #order-form button {
+    width: 100%;
+    margin: 0.5rem 0;
+    padding: 0.5rem;
+  }
+</style>
+</head>
+<body>
+
+<header>🍔 Food Order App</header>
+
+<section id="menu">Loading menu...</section>
+
+<button id="view-cart-btn">🛒</button>
+
+<div id="cart">
+  <h2>Your Cart</h2>
+  <div id="cart-items"></div>
+  <div id="cart-total">Total: $0.00</div>
+  <button onclick="openOrderForm()">Checkout</button>
+</div>
+
+<div id="order-form">
+  <form id="checkout-form">
+    <h3>Enter Your Details</h3>
+    <input type="text" id="name" placeholder="Full Name" required>
+    <input type="email" id="email" placeholder="Email" required>
+    <input type="text" id="phone" placeholder="Phone" required>
+    <button type="submit">Submit Order</button>
+    <button type="button" onclick="closeOrderForm()">Cancel</button>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
+<script>
+/* ==========================
+   🔧 Configuration
+========================== */
+emailjs.init("QwSJKfT9SGtZWxh4j"); // Public key
+
+const sheetURL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRlTUyAhDeq3vG5KnkoB1RWdFiKpOboxNpdblL7U9sOyGYQ95pRnHiBQCOq_8QaWH-bNriKIQCFFteT/pub?output=csv";
+const SERVICE_ID = "emailservice_hqh6h1i";
+const TEMPLATE_ID = "template_2z3qufv";
+
+/* ==========================
+   ⚙️ App Logic
+========================== */
+const menuContainer = document.getElementById('menu');
+const cartEl = document.getElementById('cart');
+const cartItemsEl = document.getElementById('cart-items');
+const cartTotalEl = document.getElementById('cart-total');
+const orderFormEl = document.getElementById('order-form');
+const viewCartBtn = document.getElementById('view-cart-btn');
+
+let menu = [];
+let cart = [];
+
+// Fetch and parse Google Sheet CSV
+fetch(sheetURL)
+  .then(res => {
+    console.log("Fetch status:", res.status);
+    if (!res.ok) throw new Error("Network response not ok");
+    return res.text();
+  })
+  .then(csv => {
+    console.log("CSV sample:", csv.slice(0, 200));
+    const rows = csv.trim().split("\n").slice(1);
+    menu = rows.map(row => {
+      const cols = row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/); // Split safely
+      const [name, desc, price, img] = cols.map(c => c.replace(/(^"|"$)/g, '').trim());
+      return { name, desc, price: parseFloat(price), img };
+    }).filter(i => i.name && !isNaN(i.price));
+    renderMenu();
+  })
+  .catch(err => {
+    console.error("Menu fetch error:", err);
+    menuContainer.innerHTML = `
+      ❌ Failed to load menu.<br>
+      <small>Check Google Sheet format or console (F12) for details.</small>
+    `;
+  });
+
+function renderMenu() {
+  if (menu.length === 0) {
+    menuContainer.innerHTML = "⚠️ No menu items found in your sheet.";
+    return;
+  }
+  menuContainer.innerHTML = menu.map((item, idx) => `
+    <div class="item">
+      <img src="${item.img || 'https://via.placeholder.com/250'}" alt="${item.name}">
+      <h3>${item.name}</h3>
+      <p>${item.desc}</p>
+      <p><strong>$${item.price.toFixed(2)}</strong></p>
+      <button onclick="addToCart(${idx})">Add to Cart</button>
+    </div>
+  `).join('');
+}
+
+function addToCart(idx) {
+  const item = menu[idx];
+  const existing = cart.find(i => i.name === item.name);
+  if (existing) existing.qty++;
+  else cart.push({...item, qty: 1});
+  renderCart();
+}
+
+function renderCart() {
+  cartItemsEl.innerHTML = cart.map(item => `
+    <div class="cart-item">
+      <span>${item.name} x${item.qty}</span>
+      <span>$${(item.qty * item.price).toFixed(2)}</span>
+    </div>
+  `).join('');
+  const total = cart.reduce((sum, i) => sum + i.qty * i.price, 0);
+  cartTotalEl.textContent = `Total: $${total.toFixed(2)}`;
+}
+
+viewCartBtn.addEventListener('click', () => {
+  cartEl.classList.toggle('open');
+});
+
+function openOrderForm() {
+  if (cart.length === 0) {
+    alert("Your cart is empty!");
+    return;
+  }
+  orderFormEl.style.display = 'flex';
+}
+
+function closeOrderForm() {
+  orderFormEl.style.display = 'none';
+}
+
+document.getElementById('checkout-form').addEventListener('submit', function(e) {
+  e.preventDefault();
+  const name = document.getElementById('name').value;
+  const email = document.getElementById('email').value;
+  const phone = document.getElementById('phone').value;
+
+  const orderList = cart.map(i => `${i.name} x${i.qty} = $${(i.qty*i.price).toFixed(2)}`).join("\n");
+  const total = cart.reduce((sum, i) => sum + i.qty * i.price, 0).toFixed(2);
+
+  const params = {
+    user_name: name,
+    user_email: email,
+    phone_number: phone,
+    order_list: orderList,
+    total_price: total
+  };
+
+  emailjs.send(SERVICE_ID, TEMPLATE_ID, params)
+    .then(() => {
+      alert("✅ Order sent successfully! You’ll receive a confirmation email soon.");
+      cart = [];
+      renderCart();
+      closeOrderForm();
+    })
+    .catch(err => {
+      console.error("EmailJS error:", err);
+      alert("❌ Failed to send order. Please try again later.");
+    });
+});
+</script>
+
+</body>
+</html>
